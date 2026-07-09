@@ -54,7 +54,7 @@ stages:
               fi
               
               # Variable 병합을 위한 키 추출
-              jq -c '.nsg_configurations[] | "\(.resource_group_name)__\(.lb_settings.name)"' terraform.tfvars.json > nsg-rule-keys.txt
+              jq -c '.nsg_configurations[] | "\(.resource_group_name)__\(.nsg_name)__\(.rules.name)"' terraform.tfvars.json > nsg-rule-keys.txt
               
               # Variable 병합
               while read -r target_key; do
