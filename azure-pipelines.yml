@@ -54,23 +54,21 @@ stages:
               fi
               
               # Variable 병합을 위한 키 추출
-              jq -c '.nsg_configurations[] | "\(.resource_group_name)__\(.nsg_name)__\(.rules.name)"' terraform.tfvars.json > nsg-rule-keys.txt
+              jq -c '.nsg_configurations[] as $cfg | $cfg.rules | keys[] | {key: "\($cfg.resource_group_name)__\($cfg.nsg_name)__\(.)", spec: ($cfg + {rules: {(.): $cfg.rules[.]}})}' terraform.tfvars.json > nsg-rule-keys.txt
               
               # Variable 병합
-              while read -r target_key; do
-                  target_key=$(echo "$target_key" | jq -r .)
-                  if [ "${{ parameters.ACTION }}" = "delete" ]; then
-                      jq --arg k "$target_key" \
-                          '.nsg_configurations |= with_entries(select(("\(.value.resource_group_name)__\(.value.nsg_name)__\(.value.rules.name)") != $k))' \
-                          merged.json > tmp.json && mv tmp.json merged.json
-                  else
-                      spec=$(jq -c --arg k "$target_key" \
-                        '.nsg_configurations[] | select("\(.resource_group_name)__\(.nsg_name)__\(.rules.name)" == $k)' \
-                          terraform.tfvars.json)
-                      jq --arg k "$target_key" --argjson spec "$spec" \
-                          '.nsg_configurations |= (with_entries(select(("\(.value.resource_group_name)__\(.value.nsg_name)__\(.value.rules.name)") != $k)) + {($k): $spec})' \
-                          merged.json > tmp.json && mv tmp.json merged.json
-                  fi
+              while read -r entry; do
+                target_key=$(echo "$entry" | jq -r .key)
+                if [ "${{ parameters.ACTION }}" = "delete" ]; then
+                    jq --arg k "$target_key" \
+                      '.nsg_configurations |= del(.[$k])' \
+                      merged.json > tmp.json && mv tmp.json merged.json
+                else
+                    spec=$(echo "$entry" | jq -c .spec)
+                    jq --arg k "$target_key" --argjson spec "$spec" \
+                      '.nsg_configurations[$k] = $spec' \
+                      merged.json > tmp.json && mv tmp.json merged.json
+                fi
               done < nsg-rule-keys.txt
 
               mv merged.json $(VAR_FILE)
